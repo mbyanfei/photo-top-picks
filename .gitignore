@@ -4,3 +4,6 @@ __pycache__/
 synthetic-photos/
 synthetic-output/
 top-picks-output/
+build/
+dist/
+*.spec.bak

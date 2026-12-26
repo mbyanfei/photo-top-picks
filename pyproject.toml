@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "photo-best-pick"
-version = "0.2.2"
+version = "0.3.0"
 description = "Pick the best frame from every photo burst and reframe poorly composed picks. Thumbnail-first, resumable, originals untouched."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -16,6 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 faces = ["opencv-python-headless>=4.8,<5"]
+desktop = ["pywebview>=5.0"]
 
 [project.scripts]
 top-picks = "photo_best_pick.cli:main"

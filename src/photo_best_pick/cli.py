@@ -14,6 +14,10 @@ The input folder is only read, never modified. The output folder gets:
 Web UI (same engine, in your browser):
   top-picks serve [--input DIR] [--out DIR] [--port 8765]
 
+Desktop window (same web UI, in its own app window; needs the
+optional PyWebView extra: pip install -e ".[desktop]"):
+  top-picks desktop [--input DIR] [--out DIR]
+
 Advanced:
   top-picks group --input DIR [--gap 60] [--out groups.json]
   top-picks run   --input DIR [--groups groups.json] [--out DIR] ...
@@ -95,6 +99,24 @@ def main(argv: list[str] | None = None) -> int:
         serve(input_dir=args.input, output_dir=args.out, host=args.host,
               port=args.port, open_browser=not args.no_browser)
         return 0
+
+    # Desktop window shell (iteration 2)
+    if argv and argv[0] == "desktop":
+        parser = argparse.ArgumentParser(prog="top-picks desktop")
+        parser.add_argument("--input", default="",
+                            help="photo folder to pre-fill in the UI")
+        parser.add_argument("--out", "--output", dest="out", default="",
+                            help="output folder to pre-fill in the UI")
+        parser.add_argument("--width", type=int, default=1280)
+        parser.add_argument("--height", type=int, default=860)
+        args = parser.parse_args(argv[1:])
+        from .desktop import DesktopUnavailable, run_desktop
+        try:
+            return run_desktop(input_dir=args.input, output_dir=args.out,
+                               width=args.width, height=args.height)
+        except DesktopUnavailable as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
 
     # Advanced subcommands
     if argv and argv[0] in ("group", "run"):

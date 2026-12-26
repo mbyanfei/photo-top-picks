@@ -22,6 +22,37 @@ finalists with scores and reasons, override any winner with one click,
 preview the reframe crop, then export. Cloud sources (Google Drive,
 OneDrive, Google Photos) are shown in the picker as coming soon.
 
+Prefer an app window to a browser tab? Same screens, own window
+(iteration 2, needs the optional PyWebView extra):
+
+```text
+pip install -e ".[desktop]"
+top-picks desktop
+```
+
+Closing the window stops everything. Pre-fill folders the same way:
+`top-picks desktop --input "…" --out "…"`.
+
+### Desktop app downloads (unsigned, for now)
+
+The GitHub Actions workflow **Desktop build (unsigned)** produces
+`TopPicks-<version>-windows-x64` and `TopPicks-<version>-macos-arm64`
+bundles (Actions tab → run it, or push a `v*` tag). They are **not
+code-signed yet**, so the first launch warns — that is the OS being
+careful about unsigned downloads, not a detection:
+
+- **Windows:** SmartScreen says "Windows protected your PC" → click
+  **More info** → **Run anyway**.
+- **macOS:** Gatekeeper refuses the first open → right-click (Control-
+  click) the app → **Open** → **Open** again. If that is not offered:
+  System Settings → Privacy & Security → **Open Anyway**.
+
+Signing (Windows certificate / Apple Developer notarization) is a
+deliberate later step with recurring costs; until then these warnings
+are documented rather than hidden. The bundled app ranks without face/
+blink detection (OpenCV is not bundled, to keep the download smaller);
+the `pip install -e ".[faces]"` + `top-picks serve` route has it.
+
 Output folder:
 
 | Folder/file | What's in it |
@@ -129,13 +160,15 @@ top-picks serve --input synthetic-photos --out synthetic-output
 python tests/test_pipeline.py              # smoke tests
 python tests/test_engine.py                # engine API tests
 python tests/test_server.py                # web UI tests (headless)
+python tests/test_desktop.py               # desktop wrapper tests (mocked)
 ```
 
 ## Roadmap
 
 One numbering scheme everywhere (here, ARCHITECTURE.md, project board):
 **iteration 1** CLI + local folder + local web UI (done) · **iteration
-2** desktop wrapper for Windows/Mac around the same web UI · **iteration
+2** desktop wrapper for Windows/Mac around the same web UI (built
+v0.3.0, unsigned bundles) · **iteration
 3** cloud sources (Google Drive, OneDrive, Google Photos picker) ·
 **iteration 4** publish to a server, hosted review first.
 

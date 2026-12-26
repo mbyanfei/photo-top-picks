@@ -18,7 +18,7 @@ the board:
 | Iteration | What | Status |
 |---|---|---|
 | **1** | CLI + local folder, engine API, local web UI (`top-picks serve`) | ✅ built (v0.2.x) |
-| **2** | Desktop wrapper for Windows/Mac around the same web UI | evaluated (PyWebView first); not built |
+| **2** | Desktop wrapper for Windows/Mac around the same web UI | ✅ built (v0.3.0, PyWebView; unsigned bundles) |
 | **3** | Cloud sources: Google Drive → OneDrive → Google Photos Picker | contract specified below; not built |
 | **4** | Publish to a server (hosted review tier first) | decided in principle; not deployed |
 
@@ -71,6 +71,7 @@ is retired.
 | `engine.py` | Library API every shell calls: `Engine.run(source, options, on_progress, cancel)`, progress events, overrides, thumbnail service |
 | `sources.py` | Source-connector contract + `PhotoRecord`; `LocalFolderSource` reference implementation |
 | `server.py` / `webui.py` | Localhost HTTP API + single-page web UI (the screen the desktop wrapper and hosted tier reuse) |
+| `desktop.py` | Iteration-2 wrapper: same server on a free 127.0.0.1 port, shown in a PyWebView native window; closing the window shuts the server down |
 
 ## Data flow
 
@@ -478,11 +479,14 @@ thumbnail/auth abstraction. A connector provides `kind`, `label`,
   events, review state, thumbnail service, reframe-as-data, source
   abstraction; `top-picks serve` with groups grid, override, reframe
   preview, export. Windows/Mac/Linux, no installer, no signing.
-- **Iteration 2 — Desktop wrapper.** Wrap the same UI (PyWebView for v1
-  per evaluation; Tauri if polish/updater justify it), Windows first,
-  then Mac; signing + notarization + auto-update via GitHub Releases.
-  Spike first: PyWebView+PyInstaller bundle size/startup, file-dialog
-  and localhost-server lifecycle on both OSes.
+- **Iteration 2 — Desktop wrapper.** ✅ Built v0.3.0: `top-picks desktop`
+  (`desktop.py`, PyWebView optional extra) serves the same UI on a free
+  127.0.0.1 port in a native window; `packaging/top-picks.spec` +
+  `.github/workflows/desktop-build.yml` produce versioned Windows/macOS
+  bundles. Bundles are unsigned (SmartScreen/Gatekeeper click-through
+  documented in README); signing + notarization + auto-update remain a
+  deliberate later step, as does Tauri if polish/updater justify it.
+  OpenCV face detection is not bundled (size); the pip route keeps it.
 - **Iteration 3 — Cloud sources.** Google Drive, then OneDrive (reusing
   the Drive contract/abstraction), then Google Photos Picker; iCloud via
   sync folder (documented). Thumbnail-first throughout, per the

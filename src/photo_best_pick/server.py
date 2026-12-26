@@ -198,11 +198,24 @@ def make_handler(state: AppState):
     return Handler
 
 
-def serve(input_dir: str = "", output_dir: str = "", host: str = "127.0.0.1",
-          port: int = 8765, open_browser: bool = True) -> None:
+def make_server(input_dir: str = "", output_dir: str = "",
+                host: str = "127.0.0.1", port: int = 8765):
+    """Create (but do not start) the HTTP server; returns (httpd, url).
+
+    Port 0 asks the OS for a free port — the desktop wrapper uses that
+    so it never collides with a `top-picks serve` already running.
+    The caller owns the lifecycle: serve_forever(), shutdown(),
+    server_close().
+    """
     state = AppState(input_dir, output_dir)
     httpd = ThreadingHTTPServer((host, port), make_handler(state))
     url = f"http://{host}:{httpd.server_address[1]}/"
+    return httpd, url
+
+
+def serve(input_dir: str = "", output_dir: str = "", host: str = "127.0.0.1",
+          port: int = 8765, open_browser: bool = True) -> None:
+    httpd, url = make_server(input_dir, output_dir, host, port)
     print(f"Top Picks is running at {url}")
     print("Press Ctrl+C to stop. Your originals are never touched.")
     if open_browser:
