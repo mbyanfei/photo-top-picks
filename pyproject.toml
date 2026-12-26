@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "photo-best-pick"
-version = "0.3.1"
+version = "0.3.2"
 description = "Pick the best frame from every photo burst and reframe poorly composed picks. Thumbnail-first, resumable, originals untouched."
 readme = "README.md"
 requires-python = ">=3.10"

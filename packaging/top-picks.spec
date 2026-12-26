@@ -80,7 +80,10 @@ exe = EXE(
 )
 # The .exe.config must sit next to the exe, not in _internal where
 # PyInstaller 6 puts datas — so it goes into COLLECT as a root-level
-# TOC entry, renamed to match the versioned exe name.
+# TOC entry, renamed to match the versioned exe name. COLLECT takes
+# each positional arg as a TOC (list of 3-tuples), so extra_toc is
+# passed as one list arg — splatting it (*extra_toc) made COLLECT
+# iterate the tuple's strings and crash normalize_toc in v0.3.1 CI.
 extra_toc = []
 if sys.platform == "win32":
     extra_toc = [(f"{name}.exe.config",
@@ -89,7 +92,7 @@ coll = COLLECT(
     exe,
     a.binaries,
     a.datas,
-    *extra_toc,
+    extra_toc,
     strip=False,
     upx=False,
     name=name,

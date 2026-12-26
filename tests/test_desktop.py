@@ -97,7 +97,7 @@ def test_unblock_bundle_files_clears_zone_marks(tmp_path=None):
     (root / "_internal" / "pythonnet" / "runtime").mkdir(parents=True)
     dll = root / "_internal" / "pythonnet" / "runtime" / "Python.Runtime.dll"
     dll.write_bytes(b"dll")
-    exe = root / "TopPicks-0.3.1.exe"; exe.write_bytes(b"exe")
+    exe = root / "TopPicks-0.3.2.exe"; exe.write_bytes(b"exe")
     removed = []
     def fake_remover(target):
         if "Python.Runtime.dll" in target:
@@ -131,6 +131,13 @@ def test_spec_collects_pythonnet_and_ships_exe_config():
     for needle in ('collect_all(package)', '"pythonnet"', '"clr_loader"',
                    '"clr"', ".exe.config"):
         assert needle in spec, needle
+    # Regression (v0.3.1 CI): COLLECT positional args are TOCs (lists of
+    # 3-tuples). Splatting extra_toc passed a bare tuple, whose strings
+    # COLLECT iterated -> ValueError in normalize_toc. It must be one
+    # list arg, and the entry itself a (dest, src, "DATA") 3-tuple.
+    assert not any(line.strip() == "*extra_toc," for line in spec.splitlines())
+    assert "    extra_toc,\n" in spec
+    assert '"DATA")]' in spec
 
 
 if __name__ == "__main__":

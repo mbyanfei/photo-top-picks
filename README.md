@@ -50,7 +50,7 @@ careful about unsigned downloads, not a detection:
 If a Windows bundle ever stops at startup with "Failed to resolve
 Python.Runtime.Loader.Initialize", Windows has marked the extracted
 files as downloaded from the internet and .NET refuses to load them
-(the v0.3.0 bug). Bundles from v0.3.1 on handle this themselves; for
+(the v0.3.0 bug). Bundles from v0.3.2 on handle this themselves; for
 an older bundle, right-click the downloaded zip → Properties → tick
 **Unblock** → OK, then extract it again.
 
@@ -175,7 +175,7 @@ python tests/test_desktop.py               # desktop wrapper tests (mocked)
 One numbering scheme everywhere (here, ARCHITECTURE.md, project board):
 **iteration 1** CLI + local folder + local web UI (done) · **iteration
 2** desktop wrapper for Windows/Mac around the same web UI (built
-v0.3.1, unsigned bundles) · **iteration
+v0.3.2, unsigned bundles) · **iteration
 3** cloud sources (Google Drive, OneDrive, Google Photos picker) ·
 **iteration 4** publish to a server, hosted review first.
 

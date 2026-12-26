@@ -9,7 +9,7 @@ from .sources import (LocalFolderSource, PhotoRecord,
                       SourceScope, change_fingerprint,
                       delta_token_key, namespaced_id)
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 __all__ = ["run", "Engine", "EngineOptions", "EngineCancelled",
            "CancelToken", "LocalFolderSource", "PhotoRecord",
            "SourceScope", "namespaced_id", "delta_token_key",
