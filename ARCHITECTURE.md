@@ -242,9 +242,10 @@ the desktop wrapper will show.
    override the pick; keyboard-first (arrows + Enter) for fast review.
 5. **Reframe preview** — before/after with the crop box, aspect-ratio
    choices, nudge/zoom, accept or skip per pick.
-6. **Export** — writes picks/ + reframed/ + report to the output folder
-   (or uploads an album back to the source, where the API allows);
-   summary of what was written, originals untouched.
+6. **Export** — writes picks/ + reframed/ + report to a local output
+   folder; summary of what was written, originals untouched. Cloud
+   sources are read-only in v1 (see connector contract), so the UI must
+   not promise upload-back to the source.
 
 ### Desktop options, honestly
 
@@ -311,29 +312,77 @@ picks/reframes. The funnel already works this way internally — metadata
 first, thumbnails for measurement, full-res only at the end — so a cloud
 library never needs to be downloaded wholesale: triage moves thumbnails
 (~100–300 KB each), and only the ~1-in-7 picks move at full size.
-Connectors cache into the same SQLite index, keyed by record id +
-fingerprint, so cloud re-runs are incremental too.
+Connectors cache into the same SQLite index, keyed by the record's
+account-namespaced id + fingerprint (below), so cloud re-runs are
+incremental too — and two accounts on the same provider never collide
+in the index.
 
 ### Connector contract (specified before iteration 3 builds against it)
 
 Drive and OneDrive must not each invent these semantics; the second
 connector reuses the first one's contract, including its
 thumbnail/auth abstraction. A connector provides `kind`, `label`,
-`list_records()`, `local_path(record)`, `thumbnail(record, max_edge)`,
-and `full_path(record)` (see `sources.py`), and guarantees:
+`account_id`, `scope` (a `SourceScope`), `list_records()`,
+`local_path(record)`, `thumbnail(record, max_edge)`, and
+`full_path(record)` (see `sources.py`), and guarantees:
 
-- **PhotoRecord fields.** `id`, `name` (display only), `taken_at`
-  (ISO 8601, may be empty), `taken_at_source`
-  (`exif`/`provider`/`mtime`), `size_bytes`, `width`, `height`,
-  `mime_type`, `fingerprint` (provider content hash when offered),
+- **PhotoRecord fields.** `id`, `account_id`, `scope_id`, `name`
+  (display only), `taken_at` (ISO 8601, may be empty),
+  `taken_at_source` (`exif`/`provider`/`mtime`), `size_bytes`,
+  `width`, `height`, `mime_type`, `fingerprint` +
+  `fingerprint_source` (change-detection signal, precedence below),
   `path` (local sources only).
-- **ID stability.** Ids are stable across runs and namespaced by source
-  so the index and human overrides keep matching the same photo:
-  local = path relative to the input folder; OneDrive =
-  `onedrive:{driveId}:{itemId}`; Drive = `drive:{fileId}`. Never a
-  download URL (they expire) and never a bare filename (they collide).
-  A moved/renamed cloud item keeps its id; a moved local file does not
-  (accepted, documented).
+- **Account namespace in every id.** One person routinely has several
+  accounts on one provider (personal + work/school), and provider item
+  ids are only unique within an account/tenant — the same `fileId` /
+  `itemId` string can exist in two accounts and mean two different
+  photos. So the account (and tenant, where the provider has one) is
+  part of the namespace, not an afterthought: OneDrive =
+  `onedrive:{accountId}:{driveId}:{itemId}`; Drive =
+  `drive:{accountId}:{fileId}` (use `sources.namespaced_id()`, which
+  percent-escapes each segment so separators can't be forged by an id
+  containing `:`). `account_id` is the provider's stable account id
+  (Drive user `permissionId`, Graph user id + tenant id), never an
+  email address (emails change and leak into the index). The index
+  key, override matching, and delta-token storage all inherit this
+  namespace; connecting a second account must never alias the first
+  account's cached metrics or overrides. Local folders are the one
+  implicit account (`account_id = "local"`, id = path relative to the
+  input folder, unchanged for compatibility).
+- **ID stability.** Within that namespace, ids are stable across runs
+  so the index and human overrides keep matching the same photo.
+  Never a download URL (they expire) and never a bare filename (they
+  collide). A moved/renamed cloud item keeps its id; a moved local
+  file does not (accepted, documented).
+- **Enumeration scope is explicit.** A connector is constructed for one
+  `SourceScope` — `folder` (one folder subtree), `drive-root` (the
+  whole drive), `album`, or `picker-session` — with a stable
+  `scope_id` (`{kind}:{rootId}`) carried on every record.
+  `list_records()` enumerates exactly that scope, never silently more:
+  folder-scoped and whole-drive enumeration are different products
+  (cost, consent surface, delta behaviour), so the scope is a
+  constructor parameter the UI shows, not a connector default. Delta
+  tokens are keyed by **account + drive + scope**
+  (`sources.delta_token_key()`) — a token minted for a folder delta is
+  meaningless for a root delta and vice versa. Changing scope is a
+  new enumeration: records outside the new scope are excluded from
+  groups, but their index entries and overrides are retained (not
+  deleted) in case the scope widens again; the new scope starts with
+  a full enumeration (no delta token carries over), then goes
+  incremental under its own token. Widening scope never re-measures
+  photos already cached under the same account-namespaced id.
+- **Shared / remote items: excluded in v1, deliberately.** OneDrive
+  `remoteItem` entries (items shared into the drive from someone
+  else's), Drive shortcuts, and shared-drive items are **not**
+  enumerated by v1 connectors. They are where id stability, ownership,
+  and thumbnail/full-res permission semantics get murky (a shortcut's
+  target can move or be unshared; a remoteItem's real `driveId`/
+  `itemId` live elsewhere), and silently following them would widen
+  the consent surface beyond "my photos". The connector skips them and
+  counts them in its enumeration summary so the exclusion is visible,
+  not silent. Supporting them later means resolving to the target's
+  own account-namespaced id and deduplicating against items already
+  enumerated directly — a designed feature, not a flag flip.
 - **Capture-time precedence.** Provider photo facet / EXIF
   `DateTimeOriginal` first (OneDrive `photo.takenDateTime`, Drive
   `imageMediaMetadata.time`), then provider created/modified time, then
@@ -342,12 +391,23 @@ and `full_path(record)` (see `sources.py`), and guarantees:
   bites when cameras/timezones mix (see Grouping tuning).
 - **Thumbnail semantics.** `thumbnail(record, max_edge)` returns a PIL
   image with long edge ≤ `max_edge` (engine asks 1024), orientation
-  applied. Provider sizes differ — OneDrive offers 48/176/1920px, so
-  request a custom ~1024 size or downscale the large one; 176px is too
-  small for sharpness metrics. **Zero-thumbnail fallback is mandatory:**
-  some items have no thumbnail at all; the connector then does a
+  applied. **Orientation normalisation is the connector's job,
+  regardless of source:** provider thumbnails are inconsistent here
+  (Graph's `originalOrientation` is personal-account-only; Drive
+  thumbnail links may or may not bake rotation in), so the connector
+  applies EXIF orientation itself and the engine always measures an
+  upright image — metrics, phash, and face detection must never see a
+  sideways frame because one provider pre-rotated and another didn't.
+  Provider sizes differ — OneDrive offers 48/176/1920px, so request a
+  custom ~1024 size or downscale the large one; 176px is too small for
+  sharpness metrics. **Zero-thumbnail fallback is mandatory:** some
+  items have no thumbnail at all; the connector then does a
   ranged/full download and downscales locally. Triage must never fail
-  just because a provider skipped thumbnail generation.
+  just because a provider skipped thumbnail generation. A useful
+  side-effect: provider thumbnails are already-decoded JPEGs, so
+  formats the local stack can't decode (HEIC without a plugin) can
+  still be triaged cloud-side via Graph/Drive thumbnails; only
+  full-res reframe of a HEIC pick needs local HEIC decode.
 - **Full-res semantics.** `full_path(record)` materialises the original
   bytes to a local cache file and returns its path; called only for
   picks/reframes. Short-lived download URLs (OneDrive `/content` 302,
@@ -362,21 +422,39 @@ and `full_path(record)` (see `sources.py`), and guarantees:
   avoid N+1).
 - **Change detection / delta.** Re-runs must be incremental. Where the
   provider offers a delta feed, persist its opaque token in the index
-  (OneDrive `@odata.deltaLink` from a drive/root delta query, handling
-  `@removed` deletions and 410 Gone = full resync; Drive Changes API
-  page token). Otherwise compare `fingerprint` + `size_bytes` per
-  record (Drive `md5Checksum`, OneDrive `quickXorHash`) and re-measure
-  only what changed. Deleted source items are dropped from groups;
-  their overrides are kept in the index in case the item returns.
-- **Auth, least privilege.** Read-only scopes only: OneDrive delegated
-  `Files.Read` (+ `offline_access` for refresh; MSAL public-client PKCE,
-  `common` authority, work/school accounts may need admin consent);
-  Drive `drive.readonly` (or `drive.file` if a picker-based flow ever
-  suffices). Tokens live in the OS credential store, never in the index
-  or repo. Each connector is an optional extra
+  keyed by account + drive + scope (above) (OneDrive
+  `@odata.deltaLink` from a delta query over the connector's scope,
+  handling `@removed` deletions and 410 Gone = full resync of that
+  scope; Drive Changes API page token). Otherwise compare
+  `fingerprint` + `size_bytes` per record and re-measure only what
+  changed. **Fingerprint precedence is fixed**
+  (`sources.change_fingerprint()`): provider **content hash** first
+  (Drive `md5Checksum`, OneDrive `quickXorHash`), then **cTag** (Graph
+  content tag, changes only when content changes), then a
+  size+modified-time composite. **Never eTag alone** — Graph eTags
+  change on metadata edits (rename, facet updates) with identical
+  bytes, which would invalidate the cache and re-measure unchanged
+  photos. Content hashes can be absent (Drive omits `md5Checksum` for
+  some items, e.g. certain uploads/shared items), so absence falls
+  through to the next signal rather than failing or treating the photo
+  as perpetually changed; `fingerprint_source` records which signal
+  won so a later run that gains a hash doesn't spuriously invalidate.
+  Deleted source items are dropped from groups; their overrides are
+  kept in the index in case the item returns.
+- **Auth, least privilege — read-only v1, explicitly.** Read-only
+  scopes only: OneDrive delegated `Files.Read` (+ `offline_access` for
+  refresh; MSAL public-client PKCE, `common` authority, work/school
+  accounts may need admin consent); Drive `drive.readonly` (or
+  `drive.file` if a picker-based flow ever suffices). Tokens live in
+  the OS credential store, keyed by account id, never in the index or
+  repo. Each connector is an optional extra
   (`pip install photo-top-picks[drive]`) so the core stays
-  dependency-light. Connectors never write to the source; an export
-  album back is a possible later, separately-scoped feature.
+  dependency-light. **Connectors never write to the source in v1** —
+  no upload-back, no album creation, no metadata edits — and the UI
+  must not promise otherwise. Write-back, if it ever ships, is a
+  separately-scoped feature requiring a scope upgrade
+  (`Files.ReadWrite` / `drive.file` write) and fresh user consent at
+  that moment; it is never silently bundled into the read consent.
 
 | Source | Route | Limits, accurately | Sequence |
 |---|---|---|---|
