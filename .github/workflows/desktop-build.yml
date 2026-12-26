@@ -1,0 +1,47 @@
+name: Desktop build (unsigned)
+
+# Builds the iteration-2 desktop app for Windows and macOS.
+# PyInstaller cannot cross-compile, so each OS builds its own bundle.
+# Artifacts are UNSIGNED: SmartScreen/Gatekeeper warn on first launch
+# (click-through steps in README.md). Signing comes later, on purpose.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: windows-x64
+          - os: macos-14
+            label: macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[desktop]" pyinstaller
+      - name: Test (headless; PyWebView mocked)
+        run: |
+          python tests/test_desktop.py
+          python tests/test_server.py
+      - name: Build bundle
+        run: pyinstaller packaging/top-picks.spec
+      - name: Version
+        id: ver
+        shell: bash
+        run: echo "version=$(python -c "import photo_best_pick; print(photo_best_pick.__version__)")" >> "$GITHUB_OUTPUT"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TopPicks-${{ steps.ver.outputs.version }}-${{ matrix.label }}
+          path: dist/
+          if-no-files-found: error
