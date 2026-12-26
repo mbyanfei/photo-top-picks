@@ -388,7 +388,15 @@ thumbnail/auth abstraction. A connector provides `kind`, `label`,
   `imageMediaMetadata.time`), then provider created/modified time, then
   local mtime. Record which source won in `taken_at_source`. Naive EXIF
   times have no timezone; grouping uses relative gaps, so this only
-  bites when cameras/timezones mix (see Grouping tuning).
+  bites when cameras/timezones mix (see Grouping tuning). Camera clocks
+  can also simply be wrong: in one real library the metadata dates ran
+  about a day behind the actual itinerary. Relative gaps — and therefore
+  grouping — were unaffected, but absolute dates and any day-bucketing
+  built on them would be off by that offset. Connectors must preserve
+  the camera/provider-reported time and its source as-is rather than
+  silently "correcting" it; surfacing the discrepancy (and any future
+  user-confirmed clock-offset correction) belongs in the review layer,
+  where the user can see which dates are camera-reported.
 - **Thumbnail semantics.** `thumbnail(record, max_edge)` returns a PIL
   image with long edge ≤ `max_edge` (engine asks 1024), orientation
   applied. **Orientation normalisation is the connector's job,
