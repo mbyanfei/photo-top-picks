@@ -39,7 +39,9 @@ def run(input_dir: str | Path | None = None,
         gap_seconds: float = 60.0, workers: int = 4,
         max_edge: int = 1024, detect_faces: bool = True,
         make_sheets: bool = True, reframe_picks: bool = True,
-        top_k: int = 3, phash_max_distance: int = 18, on_progress=None,
+        top_k: int = 3, phash_max_distance: int = 18,
+        scene_phash_distance: int = 26, scene_gap_seconds: float = 1800.0,
+        picks_density: str = "balanced", on_progress=None,
         cancel: CancelToken | None = None) -> dict:
     """Run the funnel over a folder. Originals are only read."""
     if not input_dir and not groups_file:
@@ -59,7 +61,10 @@ def run(input_dir: str | Path | None = None,
                           max_edge=max_edge, detect_faces=detect_faces,
                           make_sheets=make_sheets,
                           reframe_picks=reframe_picks, top_k=top_k,
-                          phash_max_distance=phash_max_distance),
+                          phash_max_distance=phash_max_distance,
+                          scene_phash_distance=scene_phash_distance,
+                          scene_gap_seconds=scene_gap_seconds,
+                          picks_density=picks_density),
             on_progress=on_progress, cancel=cancel, groups=groups)
     finally:
         engine.close()

@@ -49,7 +49,7 @@ def test_pipeline_end_to_end_and_cache():
                       output_dir=out, workers=1, detect_faces=False)
         assert report["photo_count"] == 5
         assert report["groups"][0]["pick"] == "IMG_0001.JPG"
-        assert (out / "contact_sheets" / "G001.jpg").exists()
+        assert (out / "contact_sheets" / "S001.jpg").exists()
         assert (out / "report.json").exists()
         # second run hits the SQLite cache and still succeeds (resumable)
         report2 = run(input_dir=photos, groups_file=groups_file,

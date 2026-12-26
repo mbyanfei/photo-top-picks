@@ -61,10 +61,27 @@ select,input[type=range]{accent-color:var(--accent)}
 <section class="card" id="setup">
 <h2>1 · Where are the photos?</h2>
 <div class="sources" id="sources"></div>
-<label>Photo folder (on this computer)</label>
-<input type="text" id="input" placeholder="e.g. C:\Users\you\Pictures\Trip Photos">
-<label>Output folder (best shots + report go here)</label>
-<input type="text" id="output" placeholder="e.g. C:\Users\you\Pictures\Trip Top Picks">
+<label>Photo folder — a folder of photos, or a parent folder with
+subfolders (e.g. one subfolder per day). Subfolders are found
+automatically; the output folder is never scanned back in.</label>
+<input type="text" id="input" placeholder="e.g. C:\Users\you\Pictures\Florida - Miami Key West Trip">
+<label>Output folder (best shots + report go here; may sit inside the
+photo folder, e.g. …\top-picks)</label>
+<input type="text" id="output" placeholder="e.g. C:\Users\you\Pictures\Florida - Miami Key West Trip\top-picks">
+<div class="row" style="margin-top:12px">
+<label style="margin:0">Picks per scene
+ <select id="density">
+  <option value="fewer">Fewer — ~1 per 10 photos</option>
+  <option value="balanced" selected>Balanced — ~2 per 10, ~3 per 20</option>
+  <option value="more">More — ~4 per 20 photos</option>
+ </select></label>
+<label style="margin:0">Scene merging
+ <select id="scenedist">
+  <option value="22">Cautious</option>
+  <option value="26" selected>Normal — same scenery, different poses</option>
+  <option value="30">Aggressive — merge more</option>
+ </select></label>
+</div>
 <div class="row"><button class="act" id="run">Find my top picks</button>
 <button class="ghost" id="cancel" hidden>Cancel</button>
 <span class="muted" id="status"></span></div>
@@ -126,35 +143,48 @@ async function poll(){
 async function loadGroups(){
   const d=await api('/api/groups'); groups=d.groups;
   $('results').hidden=false; $('exportcard').hidden=false;
-  $('summary').textContent=`${d.photo_count} photos → ${d.group_count} groups → `+
-    `${groups.length} picks. Click a group to see the finalists and change the winner.`;
+  $('summary').textContent=`${d.photo_count} photos → ${d.subgroup_count} burst groups → `+
+    `${d.scene_count} scenes → ${d.pick_count} picks. `+
+    `Click a scene to see its picks, finalists and burst groups.`;
   renderGrid();
 }
 function renderGrid(){
   const show=$('closeonly').checked?groups.filter(g=>g.close_call):groups;
   $('grid').innerHTML=show.map(g=>`
    <button class="gcard" onclick="openGroup('${g.id}')">
-    <img loading="lazy" src="/api/thumb?name=${encodeURIComponent(g.pick)}&size=480" alt="">
-    <div class="meta"><b>${g.id}</b> · ${g.count} photos
+    <img loading="lazy" src="/api/thumb?name=${encodeURIComponent(g.pick_keys[0]||g.pick)}&size=480" alt="">
+    <div class="meta"><b>${g.id}</b> · ${g.count} photos · ${g.subgroup_count} bursts
+    ${g.folder?`<br><span class="muted">${g.folder}</span>`:''}
     ${g.close_call?'<span class="badge">close call</span>':''}
     ${g.override?'<span class="badge yours">your pick</span>':''}
-    <br><span class="muted">${g.pick}</span></div></button>`).join('')
+    <br><span class="muted">${g.picks.length} pick${g.picks.length>1?'s':''}: ${g.pick_labels.join(', ')}</span></div></button>`).join('')
    ||'<p class="muted">No close calls — every winner won clearly.</p>';
 }
 $('closeonly').onchange=renderGrid;
 async function openGroup(id){
   current=groups.find(g=>g.id===id); const g=current;
   $('detail').hidden=false;
-  $('detail').innerHTML=`<h2>${g.id} — ${g.count} photos, finalists first</h2>
+  const pickKeys=new Set(g.pick_keys);
+  $('detail').innerHTML=`<h2>${g.id} — one scene, ${g.count} photos in
+   ${g.subgroup_count} burst group${g.subgroup_count>1?'s':''}${g.folder?` · ${g.folder}`:''}</h2>
+   <p class="muted">${g.picks.length} pick${g.picks.length>1?'s':''} chosen for
+   quality and variety (different poses/framing, eyes open first):
+   <b>${g.pick_labels.join(', ')}</b></p>
    <div class="finalists">${g.ranked.map(r=>`
-    <div class="fin ${r.name===g.pick?'win':''}">
-     <img loading="lazy" src="/api/thumb?name=${encodeURIComponent(r.name)}&size=800" alt="">
-     <div class="meta"><b>${r.name}</b> ${r.name===g.pick?'⭐ winner':''}<br>
+    <div class="fin ${pickKeys.has(r.key)?'win':''}">
+     <img loading="lazy" src="/api/thumb?name=${encodeURIComponent(r.key)}&size=800" alt="">
+     <div class="meta"><b>${r.label}</b> ${pickKeys.has(r.key)?'⭐ pick':''}
+     <span class="muted">burst ${r.subgroup||''}</span><br>
      <span class="score">score ${r.score}</span>
      <span class="muted">${(r.reasons||[]).join('; ')||'solid frame'}</span><br>
-     ${r.name!==g.pick?`<button class="ghost" onclick="overridePick('${r.name}')">Pick this one instead</button>`:''}
+     ${r.key!==g.pick_keys[0]?`<button class="ghost" onclick="overridePick('${r.key}')">Make this the first pick</button>`:''}
      </div></div>`).join('')}</div>
    ${g.override?'<button class="ghost" onclick="overridePick(null)">Undo my override</button>':''}
+   <details style="margin-top:18px"><summary class="muted" style="cursor:pointer">
+   Burst groups inside this scene (${g.subgroup_count})</summary>
+   ${g.subgroups.map(sg=>`<p class="muted"><b>${sg.id}</b> · ${sg.count} photos
+     ${sg.folder?`· ${sg.folder}`:''}<br>${sg.photos.join(', ')}</p>`).join('')}
+   </details>
    <h2 style="margin-top:22px">Reframe preview — ${g.pick}</h2>
    <div class="row"><label style="margin:0">Aspect
      <select id="aspect"><option>original</option><option>1:1</option>
@@ -163,7 +193,7 @@ async function openGroup(id){
     <button class="ghost" style="margin:0" onclick="saveReframe()">Save reframed copy</button>
     <span class="muted" id="reframemsg"></span></div>
    <div class="cropwrap" style="margin-top:12px">
-     <img id="cropimg" src="/api/thumb?name=${encodeURIComponent(g.pick)}&size=1200" alt="">
+     <img id="cropimg" src="/api/thumb?name=${encodeURIComponent(g.pick_keys[0]||g.pick)}&size=1200" alt="">
      <div class="cropbox" id="cropbox"></div></div>`;
   $('detail').scrollIntoView({behavior:'smooth'});
   $('aspect').onchange=drawCrop; $('tight').oninput=drawCrop; drawCrop();
@@ -195,14 +225,16 @@ $('run').onclick=async()=>{
   groups=[]; $('results').hidden=true; $('detail').hidden=true;
   try{ await api('/api/run',{method:'POST',
     headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({input:$('input').value,output:$('output').value})});
+    body:JSON.stringify({input:$('input').value,output:$('output').value,
+      picks_density:$('density').value,
+      scene_distance:parseInt($('scenedist').value)})});
   }catch(e){ $('status').textContent=e.message; $('status').className='err'; return; }
   poll();
 };
 $('cancel').onclick=()=>api('/api/cancel',{method:'POST'});
 $('export').onclick=async()=>{
   const d=await api('/api/export',{method:'POST'});
-  $('exportmsg').textContent=`Exported ${d.picks} picks from ${d.groups} groups to ${d.output_dir}`;
+  $('exportmsg').textContent=`Exported ${d.picks} picks from ${d.scenes} scenes to ${d.output_dir}`;
 };
 loadSources(); poll();
 </script></body></html>

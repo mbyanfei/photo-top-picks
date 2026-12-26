@@ -18,7 +18,7 @@ the board:
 | Iteration | What | Status |
 |---|---|---|
 | **1** | CLI + local folder, engine API, local web UI (`top-picks serve`) | ✅ built (v0.2.x) |
-| **2** | Desktop wrapper for Windows/Mac around the same web UI | ✅ built (v0.3.2, PyWebView; unsigned bundles) |
+| **2** | Desktop wrapper for Windows/Mac around the same web UI | ✅ built (v0.4.0, PyWebView; unsigned bundles) |
 | **3** | Cloud sources: Google Drive → OneDrive → Google Photos Picker | contract specified below; not built |
 | **4** | Publish to a server (hosted review tier first) | decided in principle; not deployed |
 
@@ -33,20 +33,24 @@ is retired.
 ```text
   ALL PHOTOS            e.g. 673 (pilot) ... 300,000 (library)
       │
-  1 GROUP        timestamps only, no decoding.
-      │          gap > 60s = new scene/burst session
+  1 GROUP        timestamps only, no decoding; recursive scan of a
+      │          parent folder, subfolder = provenance, output
+      │          folder excluded. gap > 60s = new burst session
       ▼
-  ~100s of groups
+  ~100s of burst groups
       │
   2 MEASURE      thumbnail metrics in parallel, SQLite-cached:
       │          sharpness, exposure, clipping, phash, faces/eyes
       ▼
-  measured groups (phash splits mixed scenes)
+  burst subgroups (phash splits poses/scenes within a session)
       │
-  3 FINALISTS    ranked within group; top 3 named per group
+  3 SCENES       neighbouring subgroups of the same scenery merge
+      │          (loose phash + colour-palette gate, ≤30 min, one
+      │          subfolder); ranked within scene
       │
-  4 PICK         best frame per group + contact sheet for review
-      │          (review cost = groups, not photos)
+  4 PICK         sublinear picks per scene (~2/10, 3/20, 4/25),
+      │          quality + pose/framing variety; contact sheet
+      │          per scene (review cost = scenes, not photos)
       ▼
   picks (copies)
       │
@@ -63,8 +67,8 @@ is retired.
 | `metrics.py` | Thumbnail decode (JPEG draft mode), sharpness/exposure/contrast/colour, DCT perceptual hash + dHash, file fingerprint |
 | `faces.py` | Optional OpenCV Haar face/eye detection → blink signal; graceful no-op without OpenCV |
 | `index.py` | SQLite cache of metrics keyed by fingerprint (size+mtime+head/tail hash); resumable, incremental |
-| `scoring.py` | Within-group z-score ranking with weights (eyes > sharpness > exposure > clipping); phash sub-group splitting |
-| `contact_sheet.py` | One labelled sheet per group, pick outlined — the human/AI review surface |
+| `scoring.py` | Within-scene z-score ranking (eyes > sharpness > exposure > clipping); phash burst splitting; scene merging; sublinear pick count + variety selection |
+| `contact_sheet.py` | One labelled sheet per scene, every pick outlined — the human/AI review surface |
 | `reframe.py` | Subject box (faces, else gradient saliency), rule-of-thirds crop, copies only, refuses input folder as output |
 | `pipeline.py` | Orchestrates the funnel, parallel workers, report generation |
 | `cli.py` | `top-picks <input> --out <output>`, `top-picks serve`, advanced `group`/`run` |
@@ -138,11 +142,21 @@ measured ≤13, scene changes and panning frames ≥22. The default 18 sits
 in the empty band between them. Raising it to ~28 would have merged the
 subset to 13 groups but by joining genuinely different scenes (unrelated
 phashes average ~32 apart); the subset was biased toward walking/panning
-shots where most frames really are different scenes. Conclusion: keep
-18; judge fragmentation on burst-heavy samples and contact sheets, not
-on group counts alone. If your library is mostly posed bursts, 14–16
-splits more aggressively; mostly travel pans, expect many singletons —
-that is the tool correctly saying "each of these is its own moment".
+shots where most frames really are different scenes. Conclusion at the time: keep 18 for burst splitting. The Florida pilot
+(Dec 26, 2026) then showed the real problem was one level up: posed
+shots against one mural/wall/tower legitimately split into a subgroup
+per pose (G031.1–G031.16), and one pick per subgroup gave ~20 picks
+from 25 frames of one scenery. v0.4.0 therefore keeps 18 for bursts and
+adds a **scene level**: neighbouring subgroups merge when a looser
+phash distance (`--scene-distance`, default 26) is backed by
+colour-palette similarity (27-bin RGB histogram intersection — same
+background, different pose), within `--scene-gap` minutes (default 30)
+and one provenance subfolder. Picks per scene scale sublinearly
+(`--picks-density`): balanced 1–8 photos → 1, 9–16 → 2, 17–24 → 3,
+25–32 → 4, cap 6; selection penalises near-duplicates of a pick and
+bonuses unrepresented subgroups, so picks spread across poses/framing.
+Burst subgroups remain in the report/UI nested inside their scene, and
+pre-0.4 subgroup overrides map onto the containing scene.
 
 Ranking notes: scores are z-scored **within** each group, so in a
 2-photo group every feature is ±1σ by construction — small-group scores

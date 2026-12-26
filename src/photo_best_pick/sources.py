@@ -162,6 +162,8 @@ class PhotoRecord:
     fingerprint_source: str = ""  # "content-hash" | "ctag" |
                             # "size-mtime" | "local" | ""
     path: str = ""          # local path when the source is on disk, else ""
+    folder: str = ""        # provenance: subfolder under the input root
+                            # ("" = root itself), e.g. "2026-12-20"
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -177,22 +179,31 @@ class LocalFolderSource:
     kind = "local"
     account_id = "local"    # the one implicit local account
 
-    def __init__(self, folder: str | Path):
+    def __init__(self, folder: str | Path,
+                 exclude_dirs: list[str | Path] | None = None):
         self.folder = Path(folder)
         if not self.folder.is_dir():
             raise ValueError(f"input folder not found: {folder}")
         self.label = f"Local folder: {self.folder}"
         self.scope = SourceScope("folder", str(self.folder), self.label)
         self._by_id: dict[str, Path] = {}
+        # Directories never scanned (the run's output folder when it
+        # lives inside the input parent). Engine adds its output dir.
+        self.exclude_dirs = list(exclude_dirs or [])
 
     def list_records(self) -> list[PhotoRecord]:
+        """Recursive: a parent folder of date subfolders and a leaf
+        folder of photos both work; each record keeps its subfolder
+        as provenance. Output folders are excluded (scan_folder)."""
         records = []
         self._by_id = {}
-        for p in scan_folder(self.folder):
+        for p in scan_folder(self.folder, exclude_dirs=self.exclude_dirs):
             rel = str(p.relative_to(self.folder))
+            parent = str(p.parent.relative_to(self.folder))
             self._by_id[rel] = p
             records.append(PhotoRecord(
                 id=rel, name=p.name,
+                folder="" if parent == "." else parent,
                 account_id=self.account_id,
                 scope_id=self.scope.scope_id,
                 taken_at=capture_time(p).isoformat(),

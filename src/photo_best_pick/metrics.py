@@ -20,6 +20,9 @@ from PIL import Image, ImageOps
 class PhotoMetrics:
     path: str
     name: str
+    key: str = ""                   # unique within a run (relative path)
+    folder: str = ""                # provenance subfolder, "" = input root
+    taken_at: str = ""              # ISO capture time, filled by engine
     width: int = 0
     height: int = 0
     sharpness: float = 0.0          # Laplacian variance (higher = sharper)
@@ -30,6 +33,7 @@ class PhotoMetrics:
     colorfulness: float = 0.0       # Hasler & Suesstrunk metric
     phash: str = ""                 # 64-bit perceptual hash, hex
     dhash: str = ""                 # 64-bit difference hash, hex
+    color_hist: list = field(default_factory=list)  # 27-bin RGB histogram
     faces: list = field(default_factory=list)   # [{x,y,w,h,eyes}] relative 0..1
     face_count: int = 0
     eyes_open_score: float = 0.0    # 0..1 heuristic; 0.5 = unknown/no faces
@@ -104,6 +108,27 @@ def _dhash(gray_img: Image.Image) -> str:
     return f"{value:016x}"
 
 
+def _color_hist(arr: np.ndarray) -> list[float]:
+    """Coarse 3x3x3 RGB histogram (normalised).
+
+    Scene merging uses this as background evidence: posed shots against
+    the same mural/wall/tower share a dominant palette even when the
+    subject's pose moves the perceptual hash a long way.
+    """
+    bins = np.minimum((arr / 86).astype(int), 2)  # 0..255 -> 0,1,2
+    idx = bins[:, :, 0] * 9 + bins[:, :, 1] * 3 + bins[:, :, 2]
+    hist = np.bincount(idx.ravel(), minlength=27).astype(np.float64)
+    hist /= hist.sum() or 1.0
+    return [round(float(x), 5) for x in hist]
+
+
+def color_similarity(a: list, b: list) -> float:
+    """Histogram intersection, 0..1 (1 = identical palette)."""
+    if not a or not b or len(a) != len(b):
+        return 0.0
+    return float(sum(min(x, y) for x, y in zip(a, b)))
+
+
 def hamming(hex_a: str, hex_b: str) -> int:
     if not hex_a or not hex_b:
         return 64
@@ -136,6 +161,7 @@ def compute_metrics(path: str | Path, max_edge: int = 1024,
     gray_img = img.convert("L")
     m.phash = _phash(gray_img)
     m.dhash = _dhash(gray_img)
+    m.color_hist = _color_hist(arr)
 
     if detect_faces:
         from .faces import detect_faces_and_eyes

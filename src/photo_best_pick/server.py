@@ -37,7 +37,8 @@ class AppState:
         self.lock = threading.Lock()
 
     def start_run(self, input_dir: str, output_dir: str,
-                  gap: float = 60.0) -> None:
+                  gap: float = 60.0, picks_density: str = "balanced",
+                  scene_distance: int = 26) -> None:
         if not input_dir or not Path(input_dir).is_dir():
             raise ValueError(f"photo folder not found: {input_dir or '(empty)'}")
         if not output_dir:
@@ -60,7 +61,13 @@ class AppState:
             try:
                 engine.run(
                     LocalFolderSource(input_dir),
-                    EngineOptions(gap_seconds=gap),
+                    EngineOptions(
+                        gap_seconds=gap,
+                        picks_density=(picks_density if picks_density in
+                                       ("fewer", "balanced", "more")
+                                       else "balanced"),
+                        scene_phash_distance=max(18, min(34,
+                                                         int(scene_distance)))),
                     on_progress=lambda e: setattr(
                         self, "progress", e.to_dict()),
                     cancel=cancel)
@@ -79,10 +86,20 @@ class AppState:
 
 
 def _group_view(g: dict) -> dict:
+    """One scene for the UI: picks first-class, burst subgroups nested."""
     return {"id": g["id"], "count": g["count"], "pick": g["pick"],
+            "picks": g["picks"], "pick_keys": g["pick_keys"],
+            "pick_labels": g["pick_labels"],
+            "pick_target": g["pick_target"],
+            "folder": g.get("folder", ""),
+            "subgroup_count": g.get("subgroup_count", 1),
+            "subgroups": g.get("subgroups", []),
             "engine_pick": g["engine_pick"], "override": g["override"],
             "close_call": g["close_call"], "alternates": g["alternates"],
-            "ranked": [{"name": r["name"], "score": r["score"],
+            "ranked": [{"name": r["name"], "key": r["key"],
+                        "label": r["label"], "folder": r["folder"],
+                        "subgroup": r.get("subgroup"),
+                        "score": r["score"],
                         "rank": r["rank"], "reasons": r["reasons"]}
                        for r in g["ranked"]]}
 
@@ -133,6 +150,10 @@ def make_handler(state: AppState):
                     r = state.engine.report
                     self._json({"photo_count": r["photo_count"],
                                 "group_count": r["group_count"],
+                                "scene_count": r["scene_count"],
+                                "subgroup_count": r["subgroup_count"],
+                                "pick_count": len(r["picks"]),
+                                "folders": r.get("folders", []),
                                 "groups": [_group_view(g)
                                            for g in r["groups"]]})
                 elif url.path == "/api/thumb":
@@ -168,7 +189,9 @@ def make_handler(state: AppState):
                     body = self._body()
                     state.start_run(body.get("input", ""),
                                     body.get("output", ""),
-                                    float(body.get("gap", 60)))
+                                    float(body.get("gap", 60)),
+                                    body.get("picks_density", "balanced"),
+                                    int(body.get("scene_distance", 26)))
                     self._json({"ok": True})
                 elif url.path == "/api/cancel":
                     state.cancel.cancel()

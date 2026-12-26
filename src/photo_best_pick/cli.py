@@ -38,7 +38,19 @@ def _add_run_options(parser: argparse.ArgumentParser) -> None:
                         help="seconds between shots that starts a new group")
     parser.add_argument("--phash-distance", type=int, default=18,
                         help="max phash Hamming distance (of 64) for "
-                             "consecutive frames to count as same scene")
+                             "consecutive frames to count as same burst")
+    parser.add_argument("--scene-distance", type=int, default=26,
+                        help="looser phash distance for merging burst "
+                             "groups into one scene (palette-gated); "
+                             "higher merges more aggressively")
+    parser.add_argument("--scene-gap", type=float, default=30.0,
+                        help="minutes between burst groups that can "
+                             "still be one scene (default 30)")
+    parser.add_argument("--picks-density",
+                        choices=["fewer", "balanced", "more"],
+                        default="balanced",
+                        help="picks per scene: balanced gives ~2 per "
+                             "10 photos, ~3 per 20, ~4 per 25")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--max-edge", type=int, default=1024,
                         help="thumbnail size for triage metrics")
@@ -64,9 +76,14 @@ def _run_and_report(args, input_dir, groups_file, output_dir) -> int:
                  detect_faces=not args.no_faces,
                  make_sheets=not args.no_sheets,
                  reframe_picks=not args.no_reframe,
-                 phash_max_distance=args.phash_distance)
-    print(f"{report['photo_count']} photos in, {report['group_count']} "
-          f"groups, {len(report['picks'])} best shots picked")
+                 phash_max_distance=args.phash_distance,
+                 scene_phash_distance=args.scene_distance,
+                 scene_gap_seconds=args.scene_gap * 60,
+                 picks_density=args.picks_density)
+    print(f"{report['photo_count']} photos in, "
+          f"{report['subgroup_count']} burst groups -> "
+          f"{report['scene_count']} scenes, "
+          f"{len(report['picks'])} best shots picked")
     if report["missing_count"]:
         print(f"warning: {report['missing_count']} grouped photos not found "
               f"in the input folder (e.g. {report['missing_sample'][:3]})",
@@ -149,7 +166,8 @@ def main(argv: list[str] | None = None) -> int:
         description="Automatic photo selection: point it at a folder of "
                     "photos, get the best shot from every burst/scene. "
                     "Input folder is read-only; originals never change.")
-    parser.add_argument("input", help="folder of photos (searched recursively)")
+    parser.add_argument("input", help="photo folder, or a parent folder of subfolders "
+                     "(searched recursively; output folder excluded)")
     parser.add_argument("--out", "--output", dest="out",
                         default="top-picks-output",
                         help="output folder (default: top-picks-output)")

@@ -30,11 +30,38 @@ def capture_time(path: Path) -> datetime:
     return datetime.fromtimestamp(path.stat().st_mtime)
 
 
-def scan_folder(folder: str | Path, recursive: bool = True) -> list[Path]:
+# Output folders that may sit inside the input parent folder (the
+# owner's layout: "Florida - Miami Key West Trip/top-picks" next to the
+# date subfolders). Never re-ingest our own exports on a re-run.
+OUTPUT_DIR_NAMES = {"top-picks", "top-picks-output",
+                    "photo-best-pick-output", "contact_sheets",
+                    "reframed", "thumbs"}
+
+
+def scan_folder(folder: str | Path, recursive: bool = True,
+                exclude_dirs: list[str | Path] | None = None) -> list[Path]:
+    """All photos under folder (recursive by default).
+
+    A parent folder containing date subfolders works as-is; a leaf
+    folder of photos works too. Excluded: any explicitly excluded
+    directory (the run's output folder) and known output-folder names
+    below the root, so picks/exports are never scanned back in.
+    """
     folder = Path(folder)
+    excluded = [Path(d).resolve() for d in (exclude_dirs or [])]
     pattern = "**/*" if recursive else "*"
-    return sorted(p for p in folder.glob(pattern)
-                  if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS)
+    found = []
+    for p in folder.glob(pattern):
+        if not p.is_file() or p.suffix.lower() not in IMAGE_EXTENSIONS:
+            continue
+        rel_parts = p.relative_to(folder).parts[:-1]
+        if any(part.lower() in OUTPUT_DIR_NAMES for part in rel_parts):
+            continue
+        resolved = p.resolve()
+        if any(resolved == d or d in resolved.parents for d in excluded):
+            continue
+        found.append(p)
+    return sorted(found)
 
 
 def group_by_time(paths: list[Path], gap_seconds: float = 60.0) -> list[dict]:

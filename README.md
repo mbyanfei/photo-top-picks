@@ -1,10 +1,14 @@
 # Top Picks — automatic photo selection
 
-Point it at a folder of photos. It groups near-identical shots (bursts,
-same-pose retakes, same scene), picks the **best frame from every group**,
-reframes poorly composed picks by cropping, and writes everything to an
-output folder. **Your originals are only read — never modified, moved, or
-deleted.**
+Point it at a folder of photos — or at a **parent folder** whose
+subfolders hold the photos (e.g. one subfolder per day); subfolders are
+found automatically, and an output folder inside the parent (e.g.
+`top-picks`) is never scanned back in. It groups shots into bursts,
+merges bursts of the **same scenery** into scenes, picks a small set of
+**best frames per scene** (about 2 per 10 photos, 3 per 20, 4 per 25 —
+not one per pose), reframes poorly composed picks by cropping, and
+writes everything to an output folder. **Your originals are only read —
+never modified, moved, or deleted.**
 
 ```text
 top-picks <input-folder> --out <output-folder>
@@ -64,10 +68,10 @@ Output folder:
 
 | Folder/file | What's in it |
 |---|---|
-| `picks/` | a copy of the best shot from every group |
-| `reframed/` | cropped copies of picks whose framing could improve |
-| `contact_sheets/` | one labelled sheet per group — review a whole burst at a glance |
-| `report.md` / `report.json` | every group, its pick, alternates, and why it won |
+| `picks/` | copies of the scene picks, mirroring your subfolders (`picks/2026-12-20/…`) |
+| `reframed/` | cropped copies of picks whose framing could improve (same subfolder layout) |
+| `contact_sheets/` | one labelled sheet per scene, every pick outlined |
+| `report.md` / `report.json` | every scene, its burst groups, picks, alternates, and why |
 | `index.sqlite` | resumable cache — re-runs skip photos already measured |
 
 ## How it works (the funnel)
@@ -85,16 +89,22 @@ does this tool. Each stage is cheaper than the next and shrinks the pile:
    SQLite keyed by a file fingerprint, computed by parallel workers, and
    resumable — interrupt a 300,000-photo run and it picks up where it left
    off; re-runs only process new photos.
-3. **Finalists** — perceptual hashes split a session that contains two
-   scenes (consecutive frames more than 18/64 hash-bits apart start a
-   new sub-group; `--phash-distance` tunes it — see "Grouping tuning" in
-   ARCHITECTURE.md for the evidence behind 18); within each group,
-   photos are ranked relative to each other (eyes open and sharpness
-   weigh most — those are what ruin a frame).
-4. **Pick** — the top-ranked frame wins; runners-up are listed as
-   alternates. One **contact sheet per group** is the review surface: a
-   human or a vision model checks sheets (one per group), not photos
-   (hundreds of thousands). Only close calls need a full-size look.
+3. **Finalists** — perceptual hashes split a session into burst
+   sub-groups (consecutive frames more than 18/64 hash-bits apart;
+   `--phash-distance` tunes it), then neighbouring sub-groups showing
+   the **same scenery** merge into a **scene**: a looser hash distance
+   (`--scene-distance`, default 26) gated by colour-palette similarity,
+   within 30 minutes and one subfolder. Posed shots against one mural,
+   wall, or tower are one scene however many poses — the Florida pilot
+   showed one pick per pose subgroup turning 25 frames into ~20 picks.
+4. **Pick** — each scene earns a sublinear number of picks
+   (`--picks-density fewer|balanced|more`; balanced ≈ 2 per 10 photos,
+   3 per 20, 4 per 25, cap 6), chosen for quality *and* variety:
+   eyes-open/sharp frames first, near-duplicates of a pick penalised,
+   different poses/framing preferred. One **contact sheet per scene**
+   is the review surface; burst groups stay visible inside the scene
+   in the UI/report, and a one-click override makes any frame the
+   scene's first pick.
 5. **Reframe** — picks with dead space or an off-centre subject get a
    cropped copy (rule-of-thirds placement, same aspect ratio). This is the
    only stage that decodes full resolution, and only for the picks.
@@ -150,8 +160,9 @@ You need Python 3.10 or newer. One-time setup:
    output folder: `picks\` has your best shots, `contact_sheets\` lets you
    sanity-check each group, `report.md` explains every pick.
 
-Useful options: `--gap 30` (tighter time grouping), `--phash-distance 14`
-(stricter scene splitting), `--workers 8` (more
+Useful options: `--picks-density fewer` (even fewer picks per scene),
+`--scene-distance 30` (merge scenery more aggressively) or `22`
+(cautious), `--gap 30` (tighter time grouping), `--workers 8` (more
 parallelism), `--no-faces`, `--no-reframe`, `--max-edge 768` (faster
 triage). `top-picks --help` lists them all.
 
@@ -168,6 +179,7 @@ python tests/test_pipeline.py              # smoke tests
 python tests/test_engine.py                # engine API tests
 python tests/test_server.py                # web UI tests (headless)
 python tests/test_desktop.py               # desktop wrapper tests (mocked)
+python tests/test_scenes.py                # scene merging + parent folders
 ```
 
 ## Roadmap
@@ -175,7 +187,7 @@ python tests/test_desktop.py               # desktop wrapper tests (mocked)
 One numbering scheme everywhere (here, ARCHITECTURE.md, project board):
 **iteration 1** CLI + local folder + local web UI (done) · **iteration
 2** desktop wrapper for Windows/Mac around the same web UI (built
-v0.3.2, unsigned bundles) · **iteration
+v0.4.0, unsigned bundles) · **iteration
 3** cloud sources (Google Drive, OneDrive, Google Photos picker) ·
 **iteration 4** publish to a server, hosted review first.
 
@@ -186,10 +198,11 @@ v0.3.2, unsigned bundles) · **iteration
   winning RAW is the one with the same filename stem.
 - Face/eye detection uses OpenCV Haar cascades (optional dependency).
   Without it, ranking uses sharpness/exposure/hash only.
-- Scores are relative within a group. The contact sheet is the arbiter:
+- Scores are relative within a scene. The contact sheet is the arbiter:
   if a pick looks wrong, the alternates are right there in the report.
-  In the web UI, one click overrides a pick — overrides are remembered
-  in the output folder's index and respected on re-runs.
+  In the web UI, one click makes any frame a scene's first pick —
+  overrides are remembered in the output folder's index and respected
+  on re-runs (pre-0.4 subgroup overrides are honoured too).
 - The web UI binds to `127.0.0.1` (this computer only) by default,
   because it serves your photo thumbnails. `--host` exists for people
   who know why they want it.
