@@ -72,13 +72,25 @@ def rank_group(metrics: list[PhotoMetrics]) -> list[dict]:
     return scored
 
 
+# Hamming distance (of 64 bits) at or below which consecutive frames count
+# as the same scene. Pilot evidence (30-photo subset, Dec 2026): true
+# retakes measured <=13, scene changes/panning frames >=22, so 18 sits in
+# the empty band between them. Raising it towards 28 merges genuinely
+# different scenes (unrelated phashes average ~32); lowering it splits
+# retakes. See ARCHITECTURE.md "Grouping tuning".
+PHASH_MAX_DISTANCE = 18
+
+
 def split_by_phash(metrics: list[PhotoMetrics],
-                   max_distance: int = 18) -> list[list[PhotoMetrics]]:
+                   max_distance: int = PHASH_MAX_DISTANCE
+                   ) -> list[list[PhotoMetrics]]:
     """Split a time-session into visually-similar sub-groups.
 
     Greedy chaining in capture order: a photo joins the current sub-group
     while its phash is close to the previous photo's; a big jump means the
     photographer turned to a different scene within the same minute.
+    Note chaining is transitive: a slow pan can drift far from its first
+    frame while every step stays under the threshold.
     """
     if not metrics:
         return []

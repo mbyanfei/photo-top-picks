@@ -84,6 +84,7 @@ class EngineOptions:
     make_sheets: bool = True
     reframe_picks: bool = True
     top_k: int = 3
+    phash_max_distance: int = 18  # see scoring.PHASH_MAX_DISTANCE
 
 
 def _metrics_worker(args: tuple[str, int, bool]) -> dict:
@@ -250,7 +251,8 @@ class Engine:
             members = [metrics[ph["name"]] for ph in g["photos"]
                        if ph["name"] in metrics]
             members.sort(key=lambda m: m.name)
-            sub_groups = split_by_phash(members) if len(members) > 1 else [members]
+            sub_groups = (split_by_phash(members, opts.phash_max_distance)
+                          if len(members) > 1 else [members])
             for si, sub in enumerate(sub_groups):
                 if not sub:
                     continue

@@ -1,6 +1,6 @@
 """Backwards-compatible pipeline entry point.
 
-The funnel itself lives in engine.py now (Phase 0): the CLI, the local
+The funnel itself lives in engine.py now (iteration 1): the CLI, the local
 web UI and the future desktop app are shells over the same Engine API.
 `run()` keeps its original signature for existing callers/tests.
 """
@@ -39,7 +39,7 @@ def run(input_dir: str | Path | None = None,
         gap_seconds: float = 60.0, workers: int = 4,
         max_edge: int = 1024, detect_faces: bool = True,
         make_sheets: bool = True, reframe_picks: bool = True,
-        top_k: int = 3, on_progress=None,
+        top_k: int = 3, phash_max_distance: int = 18, on_progress=None,
         cancel: CancelToken | None = None) -> dict:
     """Run the funnel over a folder. Originals are only read."""
     if not input_dir and not groups_file:
@@ -58,7 +58,8 @@ def run(input_dir: str | Path | None = None,
             EngineOptions(gap_seconds=gap_seconds, workers=workers,
                           max_edge=max_edge, detect_faces=detect_faces,
                           make_sheets=make_sheets,
-                          reframe_picks=reframe_picks, top_k=top_k),
+                          reframe_picks=reframe_picks, top_k=top_k,
+                          phash_max_distance=phash_max_distance),
             on_progress=on_progress, cancel=cancel, groups=groups)
     finally:
         engine.close()

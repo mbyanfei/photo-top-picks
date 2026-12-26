@@ -32,6 +32,9 @@ from .pipeline import run
 def _add_run_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--gap", type=float, default=60.0,
                         help="seconds between shots that starts a new group")
+    parser.add_argument("--phash-distance", type=int, default=18,
+                        help="max phash Hamming distance (of 64) for "
+                             "consecutive frames to count as same scene")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--max-edge", type=int, default=1024,
                         help="thumbnail size for triage metrics")
@@ -56,7 +59,8 @@ def _run_and_report(args, input_dir, groups_file, output_dir) -> int:
                  workers=args.workers, max_edge=args.max_edge,
                  detect_faces=not args.no_faces,
                  make_sheets=not args.no_sheets,
-                 reframe_picks=not args.no_reframe)
+                 reframe_picks=not args.no_reframe,
+                 phash_max_distance=args.phash_distance)
     print(f"{report['photo_count']} photos in, {report['group_count']} "
           f"groups, {len(report['picks'])} best shots picked")
     if report["missing_count"]:

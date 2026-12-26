@@ -1,4 +1,4 @@
-"""Phase 1 local web UI tests, headless over real HTTP on an ephemeral
+"""Iteration 1 local web UI tests, headless over real HTTP on an ephemeral
 port. Run: python tests/test_server.py  (or pytest)"""
 import json
 import sys

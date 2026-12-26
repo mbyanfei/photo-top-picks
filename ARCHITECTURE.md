@@ -8,6 +8,26 @@ asks anyone — human or AI — to look at every photo. A five-stage funnel
 everything and expensive attention only to finalists. Originals are
 read-only throughout; every output is a copy in a separate folder.
 
+## Iterations (the one numbering scheme)
+
+Settled Dec 2026 after review found this document and the project board
+numbering the same work differently. **Iteration numbers are the owner's
+product roadmap** and are used identically here, in the README, and on
+the board:
+
+| Iteration | What | Status |
+|---|---|---|
+| **1** | CLI + local folder, engine API, local web UI (`top-picks serve`) | ✅ built (v0.2.x) |
+| **2** | Desktop wrapper for Windows/Mac around the same web UI | evaluated (PyWebView first); not built |
+| **3** | Cloud sources: Google Drive → OneDrive → Google Photos Picker | contract specified below; not built |
+| **4** | Publish to a server (hosted review tier first) | decided in principle; not deployed |
+
+Implementation order may differ from numbering — e.g. the iteration-3
+connector contract is specified before the iteration-2 wrapper is built,
+because it gates design decisions — but the numbers never change meaning.
+Earlier drafts called cloud "Phase 2" and desktop "Phase 3"; that scheme
+is retired.
+
 ## The funnel
 
 ```text
@@ -47,7 +67,10 @@ read-only throughout; every output is a copy in a separate folder.
 | `contact_sheet.py` | One labelled sheet per group, pick outlined — the human/AI review surface |
 | `reframe.py` | Subject box (faces, else gradient saliency), rule-of-thirds crop, copies only, refuses input folder as output |
 | `pipeline.py` | Orchestrates the funnel, parallel workers, report generation |
-| `cli.py` | `top-picks <input> --out <output>` plus advanced `group`/`run` |
+| `cli.py` | `top-picks <input> --out <output>`, `top-picks serve`, advanced `group`/`run` |
+| `engine.py` | Library API every shell calls: `Engine.run(source, options, on_progress, cancel)`, progress events, overrides, thumbnail service |
+| `sources.py` | Source-connector contract + `PhotoRecord`; `LocalFolderSource` reference implementation |
+| `server.py` / `webui.py` | Localhost HTTP API + single-page web UI (the screen the desktop wrapper and hosted tier reuse) |
 
 ## Data flow
 
@@ -92,6 +115,45 @@ groups ──► thumbnail metrics ──► SQLite index (cache)
 - Nothing is moved or deleted, ever. Picks are copies; losers stay put.
 - Unreadable files are recorded in the report, not fatal.
 
+## Grouping tuning
+
+Two thresholds decide what counts as "the same moment", and both are
+options, not constants buried in code:
+
+- **Time gap** (`--gap`, default 60s): consecutive shots further apart
+  than this start a new session. Retakes happen seconds apart; walking
+  to the next viewpoint takes a minute or more.
+- **Perceptual-hash distance** (`--phash-distance`, default 18 of 64
+  bits): within a session, consecutive frames whose phash Hamming
+  distance exceeds this split into sub-groups — the photographer turned
+  to a different scene within the same minute. Chaining is transitive,
+  so a slow pan can drift far from its first frame while each step stays
+  under the threshold.
+
+Pilot evidence (30-photo subset of a real trip, Dec 2026): the subset's
+5 time-sessions split into 24 sub-groups, which looked like
+over-fragmentation until the distances were examined — true retakes
+measured ≤13, scene changes and panning frames ≥22. The default 18 sits
+in the empty band between them. Raising it to ~28 would have merged the
+subset to 13 groups but by joining genuinely different scenes (unrelated
+phashes average ~32 apart); the subset was biased toward walking/panning
+shots where most frames really are different scenes. Conclusion: keep
+18; judge fragmentation on burst-heavy samples and contact sheets, not
+on group counts alone. If your library is mostly posed bursts, 14–16
+splits more aggressively; mostly travel pans, expect many singletons —
+that is the tool correctly saying "each of these is its own moment".
+
+Ranking notes: scores are z-scored **within** each group, so in a
+2-photo group every feature is ±1σ by construction — small-group scores
+are ordinal ("this one, not that one"), not magnitudes. A group is a
+**close call** when the top-2 score gap is under 0.5
+(`CLOSE_CALL_MARGIN`); close calls are what human review should look at
+first. Capture-time caveat: EXIF `DateTimeOriginal` is usually naive
+(no timezone); grouping only needs relative gaps within one camera, so
+this is harmless until photos from multiple cameras/timezones mix in one
+folder, or mtime fallback (which *is* timezone-aware, and shifts when
+files are copied) interleaves with EXIF times.
+
 ## Known limits / future work
 
 - Haar face detection misses profile/turned faces; a DNN detector
@@ -128,10 +190,10 @@ for desktop and (later) host it. A native-widget UI (PySide/Qt, WinUI,
 SwiftUI) would have to be built twice — once for desktop, once again for
 web — so it is explicitly not the plan.
 
-### Engine work that comes first (Phase 0) — ✅ built (v0.2.0)
+### Iteration 1 foundations: engine API — ✅ built (v0.2.0)
 
 `pipeline.run()` was already library-shaped, but a UI needs more than a
-blocking call that returns a report. Phase 0 delivered, in `engine.py` /
+blocking call that returns a report. Iteration 1 delivered, in `engine.py` /
 `sources.py`:
 
 - **Job API with progress events** — `Engine.run(source, options,
@@ -154,7 +216,7 @@ blocking call that returns a report. Phase 0 delivered, in `engine.py` /
   `PhotoRecord`s + thumbnail/full-res fetchers from a connector, not a
   folder path. `LocalFolderSource` is the reference implementation.
 
-### Phase 1 — local web UI — ✅ built (v0.2.0)
+### Iteration 1: local web UI — ✅ built (v0.2.0)
 
 `top-picks serve` (`server.py` + `webui.py`): stdlib-only HTTP server —
 no framework, because the surface is one page plus a few JSON endpoints
@@ -193,7 +255,7 @@ choices move the total by tens of MB, not orders of magnitude.
 
 | Option | How it works | Effort | Size | Verdict |
 |---|---|---|---|---|
-| **Local web UI** (`top-picks serve`) | Engine serves the web UI on localhost; opens the default browser | Lowest — it *is* Phase 1 | 0 extra | Ship first; works on Windows/Mac/Linux today, no installer |
+| **Local web UI** (`top-picks serve`) | Engine serves the web UI on localhost; opens the default browser | Lowest — it *is* iteration 1 | 0 extra | Ship first; works on Windows/Mac/Linux today, no installer |
 | **PyWebView** | Python app window using the OS webview (WebView2/WKWebView), engine in-process | Low; pure Python, no Rust/Node | PyInstaller bundle only | Pragmatic desktop v1; weaker auto-update/polish story |
 | **Tauri** | Rust shell + system webview; engine as a PyInstaller **sidecar** process | Medium; Rust toolchain, sidecar lifecycle/IPC, but best-in-class updater and native menus | Shell ~10 MB + sidecar (size advantage mostly evaporates) | Best *product* shell once desktop matters |
 | **Electron** | Chromium + Node shell, engine as sidecar | Medium; mature, huge ecosystem | +150 MB Chromium on top of sidecar | Only if the team is JS-first; no advantage here |
@@ -202,8 +264,10 @@ choices move the total by tens of MB, not orders of magnitude.
 **Signing is the real desktop cost, not the shell.** Unsigned installers
 trigger Windows SmartScreen and macOS Gatekeeper warnings that most users
 will not click through. Doing it properly means: a Windows code-signing
-certificate (OV ~hundreds of USD/year, plus SmartScreen reputation that
-builds over downloads; EV costs more and skips the reputation wait), an
+certificate (OV ~hundreds of USD/year plus SmartScreen reputation that
+builds over downloads; EV costs more and skips the reputation wait;
+Microsoft Artifact Signing Basic, ~USD 9.99/month as of late 2026, is
+the cheaper modern route), an
 Apple Developer account (USD 99/year) with notarization and hardened
 runtime for every Mac build, and a CI matrix (GitHub Actions:
 Windows x64, macOS Apple Silicon + Intel) producing signed installers and
@@ -241,15 +305,78 @@ What hosted *is* good for, in order:
 
 ### Sources: where photos come from
 
-A **source connector** feeds the same engine. Interface: enumerate photo
-records (id, name, capture time, size), fetch a thumbnail (≤1024px) for
-triage, fetch full-res only for picks/reframes, and optionally write an
-export album back. The funnel already works this way internally —
-metadata first, thumbnails for measurement, full-res only at the end —
-so a cloud library never needs to be downloaded wholesale: triage moves
-thumbnails (~100–300 KB each), and only the ~1-in-7 picks move at full
-size. Connectors cache into the same SQLite index, keyed by source id +
-file fingerprint, so cloud re-runs are incremental too.
+A **source connector** feeds the same engine: enumerate photo records,
+fetch a thumbnail (≤1024px) for triage, fetch full-res only for
+picks/reframes. The funnel already works this way internally — metadata
+first, thumbnails for measurement, full-res only at the end — so a cloud
+library never needs to be downloaded wholesale: triage moves thumbnails
+(~100–300 KB each), and only the ~1-in-7 picks move at full size.
+Connectors cache into the same SQLite index, keyed by record id +
+fingerprint, so cloud re-runs are incremental too.
+
+### Connector contract (specified before iteration 3 builds against it)
+
+Drive and OneDrive must not each invent these semantics; the second
+connector reuses the first one's contract, including its
+thumbnail/auth abstraction. A connector provides `kind`, `label`,
+`list_records()`, `local_path(record)`, `thumbnail(record, max_edge)`,
+and `full_path(record)` (see `sources.py`), and guarantees:
+
+- **PhotoRecord fields.** `id`, `name` (display only), `taken_at`
+  (ISO 8601, may be empty), `taken_at_source`
+  (`exif`/`provider`/`mtime`), `size_bytes`, `width`, `height`,
+  `mime_type`, `fingerprint` (provider content hash when offered),
+  `path` (local sources only).
+- **ID stability.** Ids are stable across runs and namespaced by source
+  so the index and human overrides keep matching the same photo:
+  local = path relative to the input folder; OneDrive =
+  `onedrive:{driveId}:{itemId}`; Drive = `drive:{fileId}`. Never a
+  download URL (they expire) and never a bare filename (they collide).
+  A moved/renamed cloud item keeps its id; a moved local file does not
+  (accepted, documented).
+- **Capture-time precedence.** Provider photo facet / EXIF
+  `DateTimeOriginal` first (OneDrive `photo.takenDateTime`, Drive
+  `imageMediaMetadata.time`), then provider created/modified time, then
+  local mtime. Record which source won in `taken_at_source`. Naive EXIF
+  times have no timezone; grouping uses relative gaps, so this only
+  bites when cameras/timezones mix (see Grouping tuning).
+- **Thumbnail semantics.** `thumbnail(record, max_edge)` returns a PIL
+  image with long edge ≤ `max_edge` (engine asks 1024), orientation
+  applied. Provider sizes differ — OneDrive offers 48/176/1920px, so
+  request a custom ~1024 size or downscale the large one; 176px is too
+  small for sharpness metrics. **Zero-thumbnail fallback is mandatory:**
+  some items have no thumbnail at all; the connector then does a
+  ranged/full download and downscales locally. Triage must never fail
+  just because a provider skipped thumbnail generation.
+- **Full-res semantics.** `full_path(record)` materialises the original
+  bytes to a local cache file and returns its path; called only for
+  picks/reframes. Short-lived download URLs (OneDrive `/content` 302,
+  `@microsoft.graph.downloadUrl`; Drive `alt=media`) are fetched
+  immediately and never persisted.
+- **Pagination, retry, rate limits.** Enumeration follows provider
+  pagination internally (`@odata.nextLink`, Drive `nextPageToken`) and
+  yields a complete list or raises — never a silent partial library.
+  429/503 responses honour `Retry-After` with exponential backoff and
+  jitter; concurrency is capped (thumbnail fetch is the hot path; batch
+  endpoints where offered, e.g. Graph `$batch`, `$expand=thumbnails` to
+  avoid N+1).
+- **Change detection / delta.** Re-runs must be incremental. Where the
+  provider offers a delta feed, persist its opaque token in the index
+  (OneDrive `@odata.deltaLink` from a drive/root delta query, handling
+  `@removed` deletions and 410 Gone = full resync; Drive Changes API
+  page token). Otherwise compare `fingerprint` + `size_bytes` per
+  record (Drive `md5Checksum`, OneDrive `quickXorHash`) and re-measure
+  only what changed. Deleted source items are dropped from groups;
+  their overrides are kept in the index in case the item returns.
+- **Auth, least privilege.** Read-only scopes only: OneDrive delegated
+  `Files.Read` (+ `offline_access` for refresh; MSAL public-client PKCE,
+  `common` authority, work/school accounts may need admin consent);
+  Drive `drive.readonly` (or `drive.file` if a picker-based flow ever
+  suffices). Tokens live in the OS credential store, never in the index
+  or repo. Each connector is an optional extra
+  (`pip install photo-top-picks[drive]`) so the core stays
+  dependency-light. Connectors never write to the source; an export
+  album back is a possible later, separately-scoped feature.
 
 | Source | Route | Limits, accurately | Sequence |
 |---|---|---|---|
@@ -259,29 +386,29 @@ file fingerprint, so cloud re-runs are incremental too.
 | **Google Photos** | **Picker API** for existing photos; Library API for app-created albums (export target) | Since **Mar 31, 2025** the Library API only sees albums/media **created by the app itself** — whole-library browsing/search and shared albums were removed. Existing photos are reachable only through the Picker: the user interactively selects items (up to ~2,000 per session, download URLs short-lived), so "point it at my whole library/album and walk away" is not possible via API. Fallbacks: user downloads an album (zip) or Google Takeout export, then it's a local folder | Picker flow after Drive/OneDrive; album-zip/Takeout works today via local folder |
 | **iCloud** | No public API for iCloud Photos | Apple offers no third-party API to enumerate/download a user's iCloud photo library. The route is iCloud for Windows / Photos on Mac syncing to a local folder, which the local source already handles | Document the sync-folder route; no connector to build |
 
-OAuth tokens live in the OS credential store (Keychain/Credential
-Manager) on desktop, never in the index or repo. Each connector is an
-optional extra (`pip install photo-top-picks[drive]`) so the core stays
-dependency-light.
+### Recommended sequence (= iteration numbering above)
 
-### Recommended sequence
+- **Iteration 1 — CLI, engine API, local web UI.** ✅ Job/progress
+  events, review state, thumbnail service, reframe-as-data, source
+  abstraction; `top-picks serve` with groups grid, override, reframe
+  preview, export. Windows/Mac/Linux, no installer, no signing.
+- **Iteration 2 — Desktop wrapper.** Wrap the same UI (PyWebView for v1
+  per evaluation; Tauri if polish/updater justify it), Windows first,
+  then Mac; signing + notarization + auto-update via GitHub Releases.
+  Spike first: PyWebView+PyInstaller bundle size/startup, file-dialog
+  and localhost-server lifecycle on both OSes.
+- **Iteration 3 — Cloud sources.** Google Drive, then OneDrive (reusing
+  the Drive contract/abstraction), then Google Photos Picker; iCloud via
+  sync folder (documented). Thumbnail-first throughout, per the
+  connector contract above.
+- **Iteration 4 — Publish to a server.** Hosted review tier first
+  (thumbnail/contact-sheet sync, phone review, shareable close-call
+  links, behind auth). Hosted processing for small batches only if
+  demand proves out.
 
-- **Phase 0 — Engine API.** ✅ Job/progress events, review state,
-  thumbnail service, reframe-as-data, source abstraction. CLI refactored
-  onto it.
-- **Phase 1 — Local web UI.** ✅ `top-picks serve`: source picker (local
-  folder first, cloud shown as coming soon), progress, groups grid,
-  group detail with override, reframe preview, export.
-  Windows/Mac/Linux, no installer, no signing.
-- **Phase 2 — Cloud sources.** Google Drive, then OneDrive, then Google
-  Photos Picker; iCloud via sync folder (documented). Thumbnail-first
-  throughout.
-- **Phase 3 — Desktop installers.** Wrap the same UI (PyWebView for v1,
-  Tauri if polish/updater justify it), Windows first, then Mac; signing +
-  notarization + auto-update via GitHub Releases.
-- **Phase 4 — Hosted review tier.** Thumbnail/contact-sheet sync, phone
-  review, shareable close-call links. Hosted processing for small
-  batches only if demand proves out.
+Implementation order may interleave (connector contract and design
+before the wrapper build; pilot feedback informing wrapper-vs-cloud
+priority) without renumbering anything.
 
-Each phase is shippable on its own, and no phase throws away the previous
-one's UI — that is the point of building the browser UI first.
+Each iteration is shippable on its own, and none throws away the
+previous one's UI — that is the point of building the browser UI first.

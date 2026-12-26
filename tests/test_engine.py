@@ -1,4 +1,4 @@
-"""Phase 0 engine API tests: progress, cancel/resume, overrides,
+"""Iteration 1 engine API tests: progress, cancel/resume, overrides,
 thumbnail service, reframe-as-data, source connector.
 Run: python tests/test_engine.py  (or pytest)"""
 import sys

@@ -48,8 +48,11 @@ does this tool. Each stage is cheaper than the next and shrinks the pile:
    resumable — interrupt a 300,000-photo run and it picks up where it left
    off; re-runs only process new photos.
 3. **Finalists** — perceptual hashes split a session that contains two
-   scenes; within each group, photos are ranked relative to each other
-   (eyes open and sharpness weigh most — those are what ruin a frame).
+   scenes (consecutive frames more than 18/64 hash-bits apart start a
+   new sub-group; `--phash-distance` tunes it — see "Grouping tuning" in
+   ARCHITECTURE.md for the evidence behind 18); within each group,
+   photos are ranked relative to each other (eyes open and sharpness
+   weigh most — those are what ruin a frame).
 4. **Pick** — the top-ranked frame wins; runners-up are listed as
    alternates. One **contact sheet per group** is the review surface: a
    human or a vision model checks sheets (one per group), not photos
@@ -109,7 +112,8 @@ You need Python 3.10 or newer. One-time setup:
    output folder: `picks\` has your best shots, `contact_sheets\` lets you
    sanity-check each group, `report.md` explains every pick.
 
-Useful options: `--gap 30` (tighter grouping), `--workers 8` (more
+Useful options: `--gap 30` (tighter time grouping), `--phash-distance 14`
+(stricter scene splitting), `--workers 8` (more
 parallelism), `--no-faces`, `--no-reframe`, `--max-edge 768` (faster
 triage). `top-picks --help` lists them all.
 
@@ -127,6 +131,14 @@ python tests/test_engine.py                # engine API tests
 python tests/test_server.py                # web UI tests (headless)
 ```
 
+## Roadmap
+
+One numbering scheme everywhere (here, ARCHITECTURE.md, project board):
+**iteration 1** CLI + local folder + local web UI (done) · **iteration
+2** desktop wrapper for Windows/Mac around the same web UI · **iteration
+3** cloud sources (Google Drive, OneDrive, Google Photos picker) ·
+**iteration 4** publish to a server, hosted review first.
+
 ## Notes & limits
 
 - JPEG/PNG/TIFF/WebP/HEIC input. RAW files (CR2/NEF/ARW) are ignored for
@@ -143,3 +155,6 @@ python tests/test_server.py                # web UI tests (headless)
   who know why they want it.
 - Nothing is ever deleted. Culling the losers is a separate, deliberate
   step you take yourself, if ever.
+- Contact sheets and reports contain thumbnails/filenames of your
+  photos — treat the output folder as private as the originals before
+  sharing it.

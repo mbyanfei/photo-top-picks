@@ -1,4 +1,4 @@
-"""Local web server for `top-picks serve` (Phase 1).
+"""Local web server for `top-picks serve` (iteration 1).
 
 Stdlib only — http.server, no framework. Justification: the UI is one
 page plus a handful of JSON endpoints on localhost; a framework would add

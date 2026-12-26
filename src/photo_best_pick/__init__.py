@@ -7,6 +7,6 @@ from .engine import CancelToken, Engine, EngineCancelled, EngineOptions
 from .pipeline import run
 from .sources import LocalFolderSource, PhotoRecord
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 __all__ = ["run", "Engine", "EngineOptions", "EngineCancelled",
            "CancelToken", "LocalFolderSource", "PhotoRecord", "__version__"]
