@@ -1,0 +1,4 @@
+Pillow>=10
+numpy>=1.26
+# Optional, enables face/eye detection (blink detection within bursts):
+# opencv-python-headless>=4.8,<5

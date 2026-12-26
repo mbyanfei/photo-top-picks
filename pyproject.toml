@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "photo-best-pick"
+version = "0.2.0"
+description = "Pick the best frame from every photo burst and reframe poorly composed picks. Thumbnail-first, resumable, originals untouched."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "Pillow>=10",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+faces = ["opencv-python-headless>=4.8,<5"]
+
+[project.scripts]
+top-picks = "photo_best_pick.cli:main"
+photo-best-pick = "photo_best_pick.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
