@@ -10,24 +10,56 @@
 # deliberate later decision (certificate / Apple Developer costs), not
 # something this spec silently assumes.
 #
+# Windows startup crash fixed in v0.3.1: the downloaded zip's
+# Mark-of-the-Web made .NET Framework refuse to load Python.Runtime.dll
+# ("Failed to resolve Python.Runtime.Loader.Initialize") even though the
+# DLL was bundled. Three layers now prevent it:
+#   1. TopPicks-<version>.exe.config next to the exe enables
+#      loadFromRemoteSources for this process only.
+#   2. desktop.prepare_windows_runtime() clears Zone.Identifier marks
+#      from the bundle before importing webview/clr.
+#   3. collect_all() below bundles webview + pythonnet + clr_loader
+#      whole (assemblies, runtime DLLs, platform submodules), instead of
+#      relying on hiddenimports=["webview"] alone.
+#
 # Face detection (OpenCV) is intentionally not bundled: it would add
 # ~90 MB for an optional signal. The desktop app ranks without blink
 # detection; `pip install -e ".[faces]"` + `top-picks serve` has it.
+import importlib.util
 import re
 import sys
 from pathlib import Path
+
+from PyInstaller.utils.hooks import collect_all
 
 ROOT = Path(SPECPATH).parent
 version = re.search(r'^version = "([^"]+)"',
                     (ROOT / "pyproject.toml").read_text(), re.M).group(1)
 name = f"TopPicks-{version}"
 
+datas, binaries, hiddenimports = [], [], ["webview"]
+# pythonnet/clr_loader exist only on Windows (pywebview's WinForms
+# backend); on macOS pywebview uses PyObjC instead. Collect whatever is
+# installed so the same spec builds on both.
+for package in ("webview", "pythonnet", "clr_loader"):
+    if importlib.util.find_spec(package) is not None:
+        pkg_datas, pkg_binaries, pkg_hidden = collect_all(package)
+        datas += pkg_datas
+        binaries += pkg_binaries
+        hiddenimports += pkg_hidden
+if sys.platform == "win32":
+    # The clr hook is what pulls Python.Runtime.dll into the bundle;
+    # naming it explicitly keeps that true even if static analysis of
+    # webview's lazy platform import changes.
+    hiddenimports += ["clr", "webview.platforms.winforms",
+                      "webview.platforms.edgechromium"]
+
 a = Analysis(
     [str(ROOT / "packaging" / "desktop_main.py")],
     pathex=[str(ROOT / "src")],
-    binaries=[],
-    datas=[],
-    hiddenimports=["webview"],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
     hookspath=[],
     runtime_hooks=[],
     excludes=["cv2"],
@@ -46,10 +78,18 @@ exe = EXE(
     upx=False,
     console=False,  # windowed app; no terminal window behind it
 )
+# The .exe.config must sit next to the exe, not in _internal where
+# PyInstaller 6 puts datas — so it goes into COLLECT as a root-level
+# TOC entry, renamed to match the versioned exe name.
+extra_toc = []
+if sys.platform == "win32":
+    extra_toc = [(f"{name}.exe.config",
+                  str(ROOT / "packaging" / "TopPicks.exe.config"), "DATA")]
 coll = COLLECT(
     exe,
     a.binaries,
     a.datas,
+    *extra_toc,
     strip=False,
     upx=False,
     name=name,

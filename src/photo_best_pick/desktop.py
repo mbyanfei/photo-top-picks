@@ -13,8 +13,11 @@ PyWebView is an optional extra so the core install stays light:
 """
 from __future__ import annotations
 
+import os
+import sys
 import threading
 import urllib.request
+from pathlib import Path
 
 from .server import make_server
 
@@ -31,8 +34,49 @@ class DesktopUnavailable(RuntimeError):
     """Raised when PyWebView is not installed."""
 
 
+def unblock_bundle_files(root, remover=os.remove) -> int:
+    """Clear the Windows Mark-of-the-Web (Zone.Identifier) from bundle files.
+
+    A bundle downloaded as a zip and extracted with Explorer has every file
+    marked as coming from the internet. .NET Framework then refuses to load
+    Python.Runtime.dll (and the WebView2 assemblies) from that zone, which
+    surfaces as "Failed to resolve Python.Runtime.Loader.Initialize" even
+    though the DLL is present. Deleting each file's Zone.Identifier
+    alternate data stream is the programmatic equivalent of right-click ->
+    Properties -> Unblock. Best effort: files without the mark, or on a
+    read-only folder, are skipped. Returns how many marks were cleared.
+    """
+    cleared = 0
+    for path in Path(root).rglob("*"):
+        if not path.is_file():
+            continue
+        try:
+            remover(f"{path}:Zone.Identifier")
+            cleared += 1
+        except OSError:
+            pass
+    return cleared
+
+
+def prepare_windows_runtime() -> None:
+    """Make the frozen Windows bundle able to load pythonnet's .NET runtime.
+
+    Must run before `import webview` (which imports clr). No-op unless this
+    is a PyInstaller-frozen Windows build. The shipped
+    TopPicks-<version>.exe.config (loadFromRemoteSources) is the primary
+    fix; clearing the Mark-of-the-Web here covers the assemblies .NET loads
+    after pythonnet starts, and pinning netfx keeps clr_loader on the
+    .NET Framework runtime WinForms needs instead of probing for CoreCLR.
+    """
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+    os.environ.setdefault("PYTHONNET_RUNTIME", "netfx")
+    unblock_bundle_files(Path(sys.executable).resolve().parent)
+
+
 def load_webview():
     """Import PyWebView lazily so the CLI/engine never require it."""
+    prepare_windows_runtime()
     try:
         import webview
     except ImportError as exc:

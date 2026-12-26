@@ -47,6 +47,13 @@ careful about unsigned downloads, not a detection:
   click) the app → **Open** → **Open** again. If that is not offered:
   System Settings → Privacy & Security → **Open Anyway**.
 
+If a Windows bundle ever stops at startup with "Failed to resolve
+Python.Runtime.Loader.Initialize", Windows has marked the extracted
+files as downloaded from the internet and .NET refuses to load them
+(the v0.3.0 bug). Bundles from v0.3.1 on handle this themselves; for
+an older bundle, right-click the downloaded zip → Properties → tick
+**Unblock** → OK, then extract it again.
+
 Signing (Windows certificate / Apple Developer notarization) is a
 deliberate later step with recurring costs; until then these warnings
 are documented rather than hidden. The bundled app ranks without face/
@@ -168,7 +175,7 @@ python tests/test_desktop.py               # desktop wrapper tests (mocked)
 One numbering scheme everywhere (here, ARCHITECTURE.md, project board):
 **iteration 1** CLI + local folder + local web UI (done) · **iteration
 2** desktop wrapper for Windows/Mac around the same web UI (built
-v0.3.0, unsigned bundles) · **iteration
+v0.3.1, unsigned bundles) · **iteration
 3** cloud sources (Google Drive, OneDrive, Google Photos picker) ·
 **iteration 4** publish to a server, hosted review first.
 

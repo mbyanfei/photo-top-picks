@@ -88,9 +88,58 @@ def test_desktop_help():
         assert exc.code == 0
 
 
+def test_unblock_bundle_files_clears_zone_marks(tmp_path=None):
+    """Regression (v0.3.0 Windows crash): downloaded bundle files carry
+    Mark-of-the-Web; startup must clear Zone.Identifier streams before
+    pythonnet loads, skipping files that have no mark."""
+    import tempfile
+    root = Path(tmp_path or tempfile.mkdtemp())
+    (root / "_internal" / "pythonnet" / "runtime").mkdir(parents=True)
+    dll = root / "_internal" / "pythonnet" / "runtime" / "Python.Runtime.dll"
+    dll.write_bytes(b"dll")
+    exe = root / "TopPicks-0.3.1.exe"; exe.write_bytes(b"exe")
+    removed = []
+    def fake_remover(target):
+        if "Python.Runtime.dll" in target:
+            removed.append(target)
+        else:
+            raise OSError("no zone mark")
+    cleared = desktop.unblock_bundle_files(root, remover=fake_remover)
+    assert cleared == 1
+    assert removed == [f"{dll}:Zone.Identifier"]
+
+
+def test_prepare_windows_runtime_noop_off_windows():
+    # On this (non-Windows / non-frozen) test host it must do nothing and
+    # not raise; the frozen-Windows path is exercised by the bundle itself.
+    desktop.prepare_windows_runtime()
+
+
+def test_exe_config_enables_load_from_remote_sources():
+    """The shipped .exe.config is the primary Mark-of-the-Web fix; guard
+    its content so it cannot silently regress."""
+    import xml.etree.ElementTree as ET
+    cfg = Path(__file__).parent.parent / "packaging" / "TopPicks.exe.config"
+    root = ET.parse(cfg).getroot()
+    node = root.find("./runtime/loadFromRemoteSources")
+    assert node is not None and node.get("enabled") == "true"
+
+
+def test_spec_collects_pythonnet_and_ships_exe_config():
+    spec = (Path(__file__).parent.parent / "packaging"
+            / "top-picks.spec").read_text()
+    for needle in ('collect_all(package)', '"pythonnet"', '"clr_loader"',
+                   '"clr"', ".exe.config"):
+        assert needle in spec, needle
+
+
 if __name__ == "__main__":
     test_desktop_lifecycle()
     test_desktop_two_windows_no_port_collision()
     test_missing_pywebview_hint()
     test_desktop_help()
+    test_unblock_bundle_files_clears_zone_marks()
+    test_prepare_windows_runtime_noop_off_windows()
+    test_exe_config_enables_load_from_remote_sources()
+    test_spec_collects_pythonnet_and_ships_exe_config()
     print("all desktop tests passed")
